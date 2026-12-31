@@ -1,5 +1,5 @@
 plugins { id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT' }
-version = '0.4.2-alpha'
+version = '0.6.0-alpha'
 group = 'fox'
 repositories { mavenCentral() }
 dependencies {
@@ -15,14 +15,19 @@ tasks.register('networkCheck', JavaExec) {
     mainClass = 'fox.Checks'
 }
 check.dependsOn networkCheck
-// Checks is a standalone integration suite with actual UDP sockets.
 test { failOnNoDiscoveredTests = false; dependsOn networkCheck }
 tasks.named('networkCheck') {
     workingDir = layout.buildDirectory.dir('integration').get().asFile
     doFirst { workingDir.mkdirs() }
 }
 
-
-
-
-
+tasks.register('meshCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'fox.MeshTest'
+}
+tasks.register('internetCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'fox.InternetTest'
+}

@@ -3,28 +3,25 @@ import com.google.gson.*;
 import java.util.*;
 import java.nio.file.*;
 import java.io.IOException;
-import java.security.SecureRandom;
 
 final class Settings {
     static final Gson JSON=new GsonBuilder().setPrettyPrinting().create();
     static final Path FILE=Path.of("config","fox-character.json"), EXPORT=FILE.resolveSibling("fox-look.json");
     Look look=Look.DEFAULT;
-    boolean enabled=true,others=true,otherEffects=true,particles=true,collision=true,hideEars=true,dark=false,network=true;
-    int distance=48,port=38422;
-    String peers="",key="";
-    Set<UUID> blocked=new HashSet<>();
+    boolean enabled=true,otherEffects=true,particles=true,collision=true,hideEars=true,dark=false,network=true;
+    int distance=48;
+
+    Look sharedLook(){return enabled?look:Look.HIDDEN;}
 
     static Settings load(){
         if(!Files.exists(FILE)){
             Settings s=new Settings();
-            byte[] raw=new byte[32];new SecureRandom().nextBytes(raw);
-            s.key=Base64.getEncoder().encodeToString(raw);s.save();return s;
+            s.save();return s;
         }
         try{
             var s=JSON.fromJson(Files.readString(FILE),Settings.class);
 
-            Objects.requireNonNull(s.look);Objects.requireNonNull(s.blocked);
-            Objects.requireNonNull(s.peers);Objects.requireNonNull(s.key);
+            Objects.requireNonNull(s.look);
             s.distance=Math.clamp(s.distance,16,96);return s;
         }catch(Exception e){System.err.println("Fox config: "+e);return new Settings();}
     }
@@ -44,6 +41,3 @@ final class Settings {
         }catch(Exception e){return false;}
     }
 }
-
-
-

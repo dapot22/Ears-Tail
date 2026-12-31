@@ -3,7 +3,8 @@ package fox;
 /** Compact, immutable appearance shared by the renderer and network. */
 record Look(int flags,int color,int lift,int left,int right,int length,int power,int speed,int kit) {
     static final int EARS=1,TAIL=2,CREST=4,EYES=8,FIRE=16,SPARKS=32,FLAT=64;
-    static final Look DEFAULT=new Look(32,0xe58440,0,0,0,100,2,100,0);
+    static final Look DEFAULT=new Look(EARS|TAIL|SPARKS,0xe58440,0,0,0,100,2,100,0);
+    static final Look HIDDEN=DEFAULT.with(0,0);
     Look {
         if(flags<0||flags>127||color<0||color>0xffffff||lift< -20||lift>30||
            left< -20||left>30||right< -20||right>30||length<60||length>120||
@@ -11,7 +12,7 @@ record Look(int flags,int color,int lift,int left,int right,int length,int power
     }
     Look nextKit(){
         int k=(kit+1)%Characters.SETS.length;
-        return with(8,k).with(1,Characters.COLORS[k]).with(0,(flags|3)&~(CREST|FLAT) | (k==0?CREST:0));
+        return with(8,k).with(1,Characters.COLORS[k]).with(0,flags&~(CREST|FLAT) | (k==0?CREST:0));
     }
     boolean has(int bit){return (flags&bit)!=0;}
     int[] fields(){return new int[]{flags,color,lift,left,right,length,power,speed,kit};}
@@ -19,4 +20,3 @@ record Look(int flags,int color,int lift,int left,int right,int length,int power
     Look with(int index,int value){var a=fields();a[index]=value;return from(a);}
     Look flip(int bit){return with(0,flags^bit);}
 }
-

@@ -11,8 +11,8 @@ import java.util.*;
 public final class Fox implements ClientModInitializer {
     static Settings cfg;
     static long until;
-    static Peer peer;
-    static PublicSync sync;
+    static Mesh sync;
+    static String serverAddress;
     static Object world;
     static final Map<Integer,Actor> actors=new HashMap<>();
     static final class Actor {
@@ -23,25 +23,18 @@ public final class Fox implements ClientModInitializer {
         long end;
         Actor(UUID id){this.id=id;}
     }
+    static Actor actorFor(int number,UUID id){
+        Actor actor=actors.get(number);
+        if(actor==null||!actor.id.equals(id)){actor=new Actor(id);actors.put(number,actor);}
+        return actor;
+    }
     static void stop(){
         if(sync!=null)sync.close();
-        sync=null;
-        if(peer!=null)peer.close();
-        peer=null;actors.clear();until=0;
+        sync=null;serverAddress=null;
+        actors.clear();until=0;
     }
     static void toggle(int bit){cfg.look=cfg.look.flip(bit);cfg.save();}
     static void tongue(){until=System.currentTimeMillis()+1500;}
-    static String status(){
-        if(!cfg.network)return "Обмен выключен";
-        if(sync!=null)return sync.status+" · "+sync.seen.size();
-        if(cfg.peers.isBlank())return "Ждём игроков";
-        if(!cfg.enabled)return "Облик выключен";
-        if(cfg.peers.isBlank())return "Нет узла связи";
-        if(cfg.key.isBlank())return "Нет ключа UDP";
-        if(peer==null)return "Ожидание мира";
-        if(!peer.status.startsWith("UDP "))return peer.status;
-        return peer.seen.isEmpty()?"UDP • нет связи":"UDP • на связи "+peer.seen.size();
-    }
     public void onInitializeClient(){
         cfg=Settings.load();
         EarsCompat.install();
@@ -66,36 +59,39 @@ public final class Fox implements ClientModInitializer {
         });
     }
     static void update(Minecraft mc){
-        if(cfg.network&&cfg.peers.isBlank()&&mc.level.players().size()>1){
-            if(sync==null||mc.player.tickCount%20==0){
-                Set<UUID> nearby=new HashSet<>();
-                for(var p:mc.level.players())if(p!=mc.player&&!cfg.blocked.contains(p.getUUID())&&nearby.size()<64)nearby.add(p.getUUID());
-                var update=new PublicSync.Update(cfg.enabled?cfg.look:Look.DEFAULT,cfg.enabled?until:0,Set.copyOf(nearby));
-                if(sync==null)sync=new PublicSync(mc.player.getUUID(),update);
-                else sync.update=update;
-            }else if(!sync.update.look().equals(cfg.enabled?cfg.look:Look.DEFAULT)||sync.update.until()!=(cfg.enabled?until:0))
-                sync.update=new PublicSync.Update(cfg.enabled?cfg.look:Look.DEFAULT,cfg.enabled?until:0,sync.update.nearby());
-        }else if(sync!=null){sync.close();sync=null;}
-        boolean online=cfg.enabled&&cfg.network&&!cfg.peers.isBlank()&&!cfg.key.isBlank()&&(mc.getCurrentServer()!=null||mc.level.players().size()>1);
-        if(!online&&peer!=null)stop();
-        if(online&&peer==null)peer=new Peer(mc.player.getUUID(),cfg.port,cfg.peers,cfg.key,cfg.look);
-        if(peer!=null&&mc.player.tickCount%10==0){
-            Set<UUID> ids=new HashSet<>();
-            for(var p:mc.level.players())if(!cfg.blocked.contains(p.getUUID()))ids.add(p.getUUID());
-            peer.publish(cfg.look,until,ids);
-        }else if(peer!=null)peer.update(cfg.look,until);
+        var server=mc.getCurrentServer();
+        String address=cfg.network&&server!=null?server.ip:null;
+        UUID me=mc.player.getUUID();
+        if(!Objects.equals(address,serverAddress)||sync!=null&&!me.equals(sync.id)){
+            if(sync!=null)sync.close();
+            sync=null;serverAddress=address;
+            if(address!=null){
+                try{
+                    sync=new Mesh(SyncProtocol.room(address),
+                        new SyncProtocol.State(me,cfg.sharedLook(),cfg.enabled?until:0),true);
+                }catch(IllegalArgumentException ignored){System.err.println("Invalid Minecraft server address");}
+            }
+        }
+        if(sync!=null){
+            sync.update(cfg.sharedLook(),cfg.enabled?until:0);
+            if(mc.player.tickCount%10==0||sync.allowed.isEmpty()){
+                var roster=new HashSet<UUID>();
+                for(var player:mc.level.players())if(player!=mc.player)roster.add(player.getUUID());
+                if(!sync.allowed.equals(roster))sync.allowed=Set.copyOf(roster);
+            }
+        }
+        Map<UUID,SyncProtocol.State> appearances=sync==null?Map.of():sync.seen;
         actors.entrySet().removeIf(e->mc.level.getEntity(e.getKey())==null);
         for(var player:mc.level.players()){
             int number=player.getId();
             boolean own=player==mc.player;
             var id=player.getUUID();
-            var remote=own?null:sync!=null?sync.seen.get(id):peer==null?null:peer.seen.get(id);
+            var remote=own?null:appearances.get(id);
             Look look=own?cfg.look:remote!=null?remote.look():null;
-            if(own?!cfg.enabled:look==null||!cfg.others||cfg.blocked.contains(id)||player.distanceToSqr(mc.player)>cfg.distance*cfg.distance){
+            if(own?!cfg.enabled:look==null||(look.flags()==0&&remote.tongueUntil()==0)||player.distanceToSqr(mc.player)>cfg.distance*cfg.distance){
                 actors.remove(number);continue;
             }
-            Actor actor=actors.get(number);
-            if(actor==null||!actor.id.equals(id)){actor=new Actor(id);actors.put(number,actor);}
+            Actor actor=actorFor(number,id);
 
             if(!own&&!cfg.otherEffects&&look.has(16))look=look.flip(16);
             if(!cfg.particles&&look.has(32))look=look.flip(32);
@@ -107,9 +103,3 @@ public final class Fox implements ClientModInitializer {
         }
     }
 }
-
-
-
-
-
-

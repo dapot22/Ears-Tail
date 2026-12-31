@@ -13,15 +13,14 @@ import static fox.Icons.*;
 import static fox.Surface.*;
 
 final class Menu extends Screen {
-    static final String[] pages={"Мой персонаж","Хвост","Уши","Эффекты","Эмоции","Анимации","Сеть","Совместимость","Общие"};
-    static final Icons[] NAV={FOX,TAIL,EARS,FIRE,FACE,MOVE,NET,LINK,GEAR};
+    static final String[] pages={"Мой персонаж","Хвост","Уши","Эффекты","Эмоции","Анимации","Совместимость","Общие"};
+    static final Icons[] NAV={FOX,TAIL,EARS,FIRE,FACE,MOVE,LINK,GEAR};
     static final int[] colors={0xe58440,0xffab5b,0xb85240,0x9ebddd,0xcba6ec,0xfff3db};
-    int page,x,y,w,row,angle=36,index,left,total,h,preview;
+    int page,x,y,w,row,angle=36,left,total,h,preview;
     String note="",status="";
     final Settings c=Fox.cfg;
     Surface art;
-    boolean dirty,dragging,playerMode;
-    java.util.UUID selected;
+    boolean dirty,dragging;
     final ArrayList<Control> controls=new ArrayList<>();
     Menu(int page){super(Component.literal("Ears & Tail"));this.page=page;}
     public boolean isPauseScreen(){return false;}
@@ -101,30 +100,6 @@ final class Menu extends Screen {
             });
         }
     }
-    private void networkPage(){
-        var list=minecraft.level.players().stream().filter(p->p!=minecraft.player)
-            .sorted(java.util.Comparator.comparing(p->p.getName().getString())).toList();
-        if(playerMode){
-            action(LEFT,"Назад","Сеть",false,()->playerMode=false);
-            if(list.isEmpty()){note="Подойдите друг к другу";return;}
-            int found=0;
-            for(int i=0;i<list.size();i++)if(list.get(i).getUUID().equals(selected))found=i;
-            int nextIndex=(found+1)%list.size();
-            var player=list.get(found);
-            var id=player.getUUID();
-            selected=id;
-            action(PEOPLE,player.getName().getString(),"Следующий игрок",false,()->selected=list.get(nextIndex).getUUID());
-            toggle(EYE,"Видимость",!c.blocked.contains(id),()->{
-                if(!c.blocked.add(id))c.blocked.remove(id);
-            });
-            if(note.isEmpty())note=c.blocked.contains(id)?"Игрок скрыт":
-                (Fox.sync!=null&&Fox.sync.seen.containsKey(id)||Fox.peer!=null&&Fox.peer.seen.containsKey(id))?"На связи":"Нет данных";
-            return;
-        }
-        action(PEOPLE,"Игроки рядом","Облики и видимость",false,()->playerMode=true);
-        toggle(EYE,"Другие игроки",c.others,()->c.others=!c.others);
-        toggle(NET,c.peers.isBlank()?"Автообмен · Mosquitto":"Обмен UDP",c.network,()->{c.network=!c.network;Fox.stop();});
-    }
     protected void init(){
         total=Math.min(488,width-12);h=226;left=(width-total)/2;y=(height-h)/2;
         w=Math.min(211,(total-47)/2+12);x=total-w-12;preview=x-56;
@@ -134,8 +109,8 @@ final class Menu extends Screen {
         }
         controls.clear();dirty=true;
         for(int i=0;i<pages.length;i++){
-            int n=i,by=9+i*23;
-            button(pages[i],7,by,28,23,false,()->{page=n;playerMode=false;},over->{
+            int n=i,by=10+i*26;
+            button(pages[i],7,by,28,23,false,()->{page=n;},over->{
                 if(page==n||over)art.box(7,by+1,28,21,10,page==n?BLUE:0xd9e6fa);
                 NAV[n].paint(art.g,21,by+11.5,15,page==n?WHITE:c.dark?0xcad4eb:0x44556b);
             });
@@ -143,8 +118,8 @@ final class Menu extends Screen {
         row=0;
         switch(page){
             case 0->{
-                action(FOX,Characters.NAMES[c.look.kit()],"Сменить комплект и включить уши и хвост",true,()->c.look=c.look.nextKit());
-                toggle(POWER,"Показывать облик",c.enabled,()->c.enabled=!c.enabled);
+                action(FOX,Characters.NAMES[c.look.kit()],"Сменить комплект",true,()->c.look=c.look.nextKit());
+                toggle(POWER,"Мой облик для всех",c.enabled,()->c.enabled=!c.enabled);
                 flag(EYE,"Гетерохромия",8);
                 flag(SPIKE,"Шипы",4);
                 palette();
@@ -157,11 +132,10 @@ final class Menu extends Screen {
             case 4->action(FACE,"Показать язык","Показать язык",false,Fox::tongue);
             case 5->{adjust(MOVE,"Темп %",7,50,150,10);
                 step(RANGE,"Радиус",c.distance,16,96,16,v->c.distance=v);}
-            case 6->networkPage();
-            case 7->{toggle(LINK,"Скрывать Ears",c.hideEars,()->c.hideEars=!c.hideEars);flag(EARS,"Свои уши",1);flag(TAIL,"Свой хвост",2);}
-            case 8->{
+            case 6->{toggle(LINK,"Скрывать Ears",c.hideEars,()->c.hideEars=!c.hideEars);flag(EARS,"Свои уши",1);flag(TAIL,"Свой хвост",2);}
+            case 7->{
                 toggle(STAR,"Тёмная тема",c.dark,()->c.dark=!c.dark);
-                toggle(PEOPLE,"Другие игроки",c.others,()->c.others=!c.others);
+                toggle(NET,"Прямая связь P2P",c.network,()->c.network=!c.network);
                 action(UP,"Экспорт","Сохранить в fox-look.json",false,()->note=c.transfer(false)?"fox-look.json":"Ошибка записи");
                 action(DOWN,"Импорт","Загрузить из fox-look.json",true,()->note=c.transfer(true)?"Импорт готов":"Ошибка файла");
                 action(RESET,"Сброс внешности","Вернуть облик Дапота",true,()->c.look=Look.DEFAULT);
@@ -216,8 +190,9 @@ final class Menu extends Screen {
         dragging=false;return super.mouseReleased(e);
     }
     public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float dt){
-        String msg=page==6?(note.isEmpty()?Fox.status():note):
-            page==7?(EarsCompat.failed?"Ошибка API":EarsCompat.installed?"Ears найден":"Ears отсутствует"):note;
+        String msg=page==7&&note.isEmpty()?
+            (!c.network?"Обмен выключен":Fox.sync!=null?Fox.sync.status:Fox.serverAddress==null?"Локальный мир":"Ошибка соединения"):
+            page==6?(EarsCompat.failed?"Ошибка API":EarsCompat.installed?"Ears найден":"Ears отсутствует"):note;
         String hint="";
         for(Control ctrl:controls){
             boolean hover=ctrl.isMouseOver(mx,my)||ctrl.isFocused();
@@ -243,10 +218,3 @@ final class Menu extends Screen {
         super.extractRenderState(g,mx,my,dt);
     }
 }
-
-
-
-
-
-
-
